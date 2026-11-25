@@ -32,7 +32,13 @@ public interface ProductIdMapper {
                             @Param("boxNumber") String boxNumber,
                             @Param("depositoryId") int depositoryId,
                             @Param("isStocked") int isStocked,
-                            @Param("iter") int iter);
+                            @Param("iter") int iter,
+                            @Param("expectedStocked") Integer expectedStocked);
+    Integer findOtherStockedDepositoryForUpdate(@Param("boxText") String boxText,
+                                                @Param("alternateBoxText") String alternateBoxText,
+                                                @Param("boxNumber") String boxNumber,
+                                                @Param("depositoryId") int depositoryId,
+                                                @Param("iter") int iter);
 
     // 检查产品是否已入库的方法
     Integer checkIfStocked(@Param("boxText") String boxText,

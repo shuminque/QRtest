@@ -254,7 +254,20 @@ public class ProductIdServiceImpl implements ProductIdService {
 
     @Override
     public int updateStockedStatus(String boxText, String boxNumber, int depositoryId, int isStocked, int iter) {
-        return productIdMapper.updateStockedStatus(boxText, boxNumber, depositoryId, isStocked, iter);
+        return productIdMapper.updateStockedStatus(boxText, boxNumber, depositoryId, isStocked, iter, null);
+    }
+
+    @Override
+    public int updateStockedStatusIfCurrent(String boxText, String boxNumber, int depositoryId, int iter,
+                                           int expectedStocked, int isStocked) {
+        return productIdMapper.updateStockedStatus(boxText, boxNumber, depositoryId, isStocked, iter, expectedStocked);
+    }
+
+    @Override
+    public boolean hasStockedBoxInOtherDepository(String boxText, String alternateBoxText, String boxNumber,
+                                                  int depositoryId, int iter) {
+        return productIdMapper.findOtherStockedDepositoryForUpdate(
+                boxText, alternateBoxText, boxNumber, depositoryId, iter) != null;
     }
     public boolean isProductStocked(String boxText, String boxNumber, int depositoryId, int iter) {
         Integer stockedStatus = productIdMapper.checkIfStocked(boxText, boxNumber, depositoryId, iter);

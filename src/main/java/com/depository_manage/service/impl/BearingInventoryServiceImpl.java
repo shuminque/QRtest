@@ -51,6 +51,8 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
             // depositoryId 表示当前登录账号实际操作的仓库，而不是二维码生成时写入的仓库。
             // 二维码是不可变凭证；跨仓时仅转换箱号显示，库存必须落在当前操作仓。
             int targetDepositoryId = inventory.getDepositoryId();
+            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryForUpdate(
+                    inventory.getBoxText(), targetDepositoryId);
 
             boolean isStocked = productIdService.isProductStocked(
                     inventory.getBoxText(), inventory.getBoxNumber(), targetDepositoryId, inventory.getIter()
@@ -58,8 +60,6 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
             if (isStocked) {
                 throw new OperationAlreadyDoneException("产品已入库，不能再次入库");
             }
-            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryByBoxTextAndDepositoryId(
-                    inventory.getBoxText(), inventory.getDepositoryId());
             if (existingInventory != null) {
                 int newQuantity = existingInventory.getQuantityInStock() + inventory.getQuantityInStock();
                 existingInventory.setQuantityInStock(newQuantity);
@@ -109,10 +109,16 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
         }
     }
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void tranIn(BearingInventory inventory) throws OperationAlreadyDoneException, IllegalStateException {
         String adjustedBoxText = adjustBoxText(inventory.getBoxText());
         // 确定目标仓库ID
         int targetDepositoryId = inventory.getDepositoryId() == 1 ? 2 : 1;
+        if ("转入".equals(inventory.getOperationType())) {
+            inventory.setDepositoryId(targetDepositoryId);
+        }
+        BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryForUpdate(
+                inventory.getBoxText(), inventory.getDepositoryId());
         // 检查是否已经入库
         boolean isStocked = productIdService.isProductStocked(
                 inventory.getBoxText(), inventory.getBoxNumber(), targetDepositoryId, inventory.getIter()
@@ -129,13 +135,6 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
             throw new IllegalStateException("没有找到对应的转出记录，无法进行转入操作");
         }
 
-        // 如果是转入操作，更新仓库ID
-        if ("转入".equals(inventory.getOperationType())) {
-            inventory.setDepositoryId(targetDepositoryId);
-        }
-        // 执行入库操作
-        BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryByBoxTextAndDepositoryId(
-                inventory.getBoxText(), inventory.getDepositoryId());
         // 更新库存信息
         if (existingInventory != null) {
             int newQuantity = existingInventory.getQuantityInStock() + inventory.getQuantityInStock();
@@ -189,13 +188,13 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
         try {
             // 出库仓由当前登录账号决定，不能通过二维码生成仓或历史转入记录反推。
             int adjustedDepositoryId = inventory.getDepositoryId();
+            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryForUpdate(
+                    inventory.getBoxText(), adjustedDepositoryId);
             boolean isStocked = productIdService.isProductStocked(
                     inventory.getBoxText(), inventory.getBoxNumber(), adjustedDepositoryId, inventory.getIter());
             if (!isStocked) {
                 throw new OperationAlreadyDoneException("产品未入库，不能出库");
             }
-            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryByBoxTextAndDepositoryId(
-                    inventory.getBoxText(), adjustedDepositoryId);
             if (existingInventory != null && existingInventory.getQuantityInStock() >= inventory.getQuantityInStock()) {
                 int newQuantity = existingInventory.getQuantityInStock() - inventory.getQuantityInStock();
                 existingInventory.setQuantityInStock(newQuantity);
@@ -237,13 +236,13 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
                 inventory.getDepositoryId(), inventory.getOperationType());
         try {
             int adjustedDepositoryId = inventory.getDepositoryId();
+            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryForUpdate(
+                    inventory.getBoxText(), adjustedDepositoryId);
             boolean isStocked = productIdService.isProductStocked(
                     inventory.getBoxText(), inventory.getBoxNumber(), adjustedDepositoryId, inventory.getIter());
             if (!isStocked) {
                 throw new OperationAlreadyDoneException("产品未入库，不能出库");
             }
-            BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryByBoxTextAndDepositoryId(
-                    inventory.getBoxText(), adjustedDepositoryId);
             if (existingInventory != null && existingInventory.getQuantityInStock() >= inventory.getQuantityInStock()) {
                 int newQuantity = existingInventory.getQuantityInStock() - inventory.getQuantityInStock();
                 existingInventory.setQuantityInStock(newQuantity);
@@ -273,19 +272,24 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
         return bearingInventoryMapper.selectInventoryInfo(boxText, boxNumber, depositoryId);
     }
     @Override
-    public void adjustStockForDeletion(BearingInventory inventory, boolean increaseStock) {
-        BearingInventory existingInventory = bearingInventoryMapper.selectBearingInventoryByBoxTextAndDepositoryId(
-                inventory.getBoxText(), inventory.getDepositoryId());
+    public BearingInventory getBearingInventoryForUpdate(String boxText, int depositoryId) {
+        return bearingInventoryMapper.selectBearingInventoryForUpdate(boxText, depositoryId);
+    }
 
-        if (existingInventory != null) {
-            int newQuantity = existingInventory.getQuantityInStock() + (increaseStock ? inventory.getQuantityInStock() : -inventory.getQuantityInStock());
-            existingInventory.setQuantityInStock(newQuantity);
-
-            // 根据增减库存调整总箱数
-            int adjustment = increaseStock ? 1 : -1;
-            existingInventory.setTotalBoxes(Math.max(0, existingInventory.getTotalBoxes() + adjustment));
-
-            bearingInventoryMapper.updateBearingInventory(existingInventory);
+    @Override
+    public void adjustStockForDeletion(BearingInventory inventory, int quantity, boolean restoreStock) {
+        int direction = restoreStock ? 1 : -1;
+        long newQuantity = inventory.getQuantityInStock() + (long) direction * quantity;
+        long newTotalBoxes = inventory.getTotalBoxes() + (long) direction;
+        if (inventory.getQuantityInStock() < 0 || inventory.getTotalBoxes() < 0
+                || newQuantity < 0 || newQuantity > Integer.MAX_VALUE
+                || newTotalBoxes < 0 || newTotalBoxes > Integer.MAX_VALUE) {
+            throw new InventoryOperationException("撤销后库存数量或箱数无效，请先核对库存。");
+        }
+        inventory.setQuantityInStock((int) newQuantity);
+        inventory.setTotalBoxes((int) newTotalBoxes);
+        if (bearingInventoryMapper.updateBearingInventory(inventory) != 1) {
+            throw new InventoryOperationException("库存更新失败，请先核对该仓库的库存记录。");
         }
     }
     @Override

@@ -118,8 +118,14 @@
         SELECT * FROM bearing_records WHERE id = #{id}
     </select>
 
-    <select id="selectBearingRecordByIdForUpdate" resultMap="bearingRecordMap">
-        SELECT * FROM bearing_records WHERE id = #{id} FOR UPDATE
+    <select id="selectStockHistoryForUpdate" resultMap="bearingRecordMap" useCache="false">
+        SELECT * FROM bearing_records
+        WHERE box_text IN (#{boxText}, #{alternateBoxText})
+          AND box_number = #{boxNumber}
+          AND iter = #{iter}
+          AND transaction_type IN ('入库', '出库', '返库', '转入', '转出')
+        ORDER BY time, id
+        FOR UPDATE
     </select>
 
     <select id="selectAllBearingRecords" resultMap="bearingRecordMap" parameterType="map">
@@ -721,23 +727,6 @@
         br.customer
         ORDER BY
         (LA_quantity + LB_quantity) ASC;
-    </select>
-    <!-- 定义查询入库或转入记录的数量 -->
-    <select id="countInOrTransferInRecords" resultType="int">
-        SELECT COUNT(*) FROM bearing_records
-        WHERE box_text = #{boxText}
-          AND box_number = #{boxNumber}
-          AND depository = #{depository}
-          AND iter = #{iter}
-    </select>
-    <select id="calculateNetInOrTransferInVsOut" resultType="int">
-        SELECT COALESCE(SUM(CASE WHEN transaction_type IN ('入库', '转入') THEN 1
-                                 WHEN transaction_type IN ('出库', '返库', '转出') THEN -1 ELSE 0 END), 0)
-        FROM bearing_records
-        WHERE box_text = #{boxText}
-          AND box_number = #{boxNumber}
-          AND depository = #{depository}
-          AND iter = #{iter}
     </select>
     <select id="findTransferInRecord" resultType="boolean">
         SELECT CASE WHEN COUNT(*) > 0 THEN true ELSE false END

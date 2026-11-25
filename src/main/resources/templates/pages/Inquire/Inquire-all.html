@@ -610,30 +610,28 @@
             if (layEvent === 'edit') {
                 editSteelGrade(data);
             } else if (layEvent === 'delete') {
-                deleteSteelGrade(data.id);
+                deleteBearingRecord(data.id);
             }
         });
-      function deleteSteelGrade(id) {
-            // 弹出确认框询问用户是否确定删除
-            layer.confirm('确定删除这条记录吗？', {
+        function deleteBearingRecord(id) {
+            layer.confirm('确定撤销这笔操作并删除流水吗？库存和在库状态将回退，箱号编号会保留。', {
                 icon: 3,
                 title: '提示'
             }, function(index) {
-                // 用户确认删除操作，发送AJAX请求到服务器执行删除
                 $.ajax({
-                    url: '/bearingRecords/delete/' + id, // 请根据实际的URL调整
+                    url: '/bearingRecords/delete/' + id,
                     type: 'DELETE',
-                    success: function(res) {
-                        // 删除成功的处理逻辑
-                        layer.msg('删除成功', {icon: 1});
-                        table.reload('recordTable'); // 重新加载表格数据
+                    success: function() {
+                        layer.msg('撤销成功', {icon: 1});
+                        table.reload('recordTable');
                     },
-                    error: function(xhr, status, error) {
-                        // 删除失败的处理逻辑
-                        layer.msg('删除失败: ' + error, {icon: 2});
+                    error: function(xhr) {
+                        var message = (xhr.status === 404 || xhr.status === 409)
+                            && xhr.responseJSON && xhr.responseJSON.message;
+                        layer.msg(message || '撤销失败，请刷新后再试。', {icon: 2});
                     }
                 });
-                layer.close(index); // 关闭确认框
+                layer.close(index);
             });
         }
 

@@ -10,11 +10,12 @@ public interface BearingInventoryMapper {
 
     BearingInventory selectBearingInventory(String boxText);
     BearingInventory selectBearingInventoryByBoxTextAndDepositoryId(@Param("boxText") String boxText, @Param("depositoryId") int depositoryId);
-
+    BearingInventory selectBearingInventoryForUpdate(@Param("boxText") String boxText,
+                                                      @Param("depositoryId") int depositoryId);
 
     // 新添加的更新库存方法
     void insertBearingInventory(BearingInventory bearingInventory);
-    void updateBearingInventory(BearingInventory bearingInventory);
+    int updateBearingInventory(BearingInventory bearingInventory);
 
     // 如果需要，添加删除库存方法
     void deleteBearingInventory(String boxText);

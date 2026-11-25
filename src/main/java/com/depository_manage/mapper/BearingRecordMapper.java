@@ -17,12 +17,15 @@ public interface BearingRecordMapper {
     void updateBearingRecord(BearingRecord record);
 
     // 根据 ID 删除记录
-    void deleteBearingRecordById(int id);
+    int deleteBearingRecordById(int id);
 
     // 根据 ID 查询记录
     BearingRecord selectBearingRecordById(int id);
 
-    BearingRecord selectBearingRecordByIdForUpdate(int id);
+    List<BearingRecord> selectStockHistoryForUpdate(@Param("boxText") String boxText,
+                                                    @Param("alternateBoxText") String alternateBoxText,
+                                                    @Param("boxNumber") String boxNumber,
+                                                    @Param("iter") int iter);
 
     // 获取所有记录
     int countBearingRecords(Map<String, Object> params);
@@ -59,14 +62,6 @@ public interface BearingRecordMapper {
             @Param("state") String state
     );
 
-    int countInOrTransferInRecords(@Param("boxText") String boxText,
-                                   @Param("boxNumber") String boxNumber,
-                                   @Param("depository") String depository,
-                                   @Param("iter") int iter);
-    int calculateNetInOrTransferInVsOut(@Param("boxText") String boxText,
-                                        @Param("boxNumber") String boxNumber,
-                                        @Param("depository") String depository,
-                                        @Param("iter") int iter);
     boolean findTransferInRecord(@Param("boxText") String boxText,
                                  @Param("boxNumber") String boxNumber,
                                  @Param("iter") int iter);

@@ -19,7 +19,8 @@ public interface BearingInventoryService {
     //    boolean isOperationAlreadyDone(String boxText, String boxNumber,String operationType);
     InventoryInfo getInventoryInfo(String boxText, String boxNumber, int depositoryId);
 
-    void adjustStockForDeletion(BearingInventory inventory, boolean increaseStock);
+    BearingInventory getBearingInventoryForUpdate(String boxText, int depositoryId);
+    void adjustStockForDeletion(BearingInventory inventory, int quantity, boolean restoreStock);
     void adjustInventoryBasedOnUpdate(BearingRecord originalRecord, BearingRecord updatedRecord);
 
 }

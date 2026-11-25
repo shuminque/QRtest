@@ -46,6 +46,10 @@ public interface ProductIdService {
 
     // 更新产品的入库状态
     int updateStockedStatus(String boxText, String boxNumber, int depositoryId, int isStocked, int iter);
+    int updateStockedStatusIfCurrent(String boxText, String boxNumber, int depositoryId, int iter,
+                                    int expectedStocked, int isStocked);
+    boolean hasStockedBoxInOtherDepository(String boxText, String alternateBoxText, String boxNumber,
+                                           int depositoryId, int iter);
 
     // 检查产品是否已入库
     boolean isProductStocked(String boxText, String boxNumber, int depositoryId, int iter);

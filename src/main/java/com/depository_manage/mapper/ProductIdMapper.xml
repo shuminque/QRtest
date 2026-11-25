@@ -125,7 +125,19 @@
         UPDATE product_ids
         SET is_stocked = #{isStocked}
         WHERE box_text = #{boxText} AND box_number = #{boxNumber} AND depository_id = #{depositoryId} AND iter = #{iter}
+        <if test="expectedStocked != null">
+            AND is_stocked = #{expectedStocked}
+        </if>
     </update>
+
+    <select id="findOtherStockedDepositoryForUpdate" resultType="java.lang.Integer" useCache="false">
+        SELECT depository_id FROM product_ids
+        WHERE box_text IN (#{boxText}, #{alternateBoxText})
+          AND box_number = #{boxNumber} AND iter = #{iter}
+          AND depository_id &lt;&gt; #{depositoryId} AND is_stocked = 1
+        LIMIT 1
+        FOR UPDATE
+    </select>
 
     <!-- 检查产品是否已入库 -->
     <select id="checkIfStocked" resultType="java.lang.Integer">

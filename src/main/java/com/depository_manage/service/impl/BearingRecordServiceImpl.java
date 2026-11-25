@@ -2,6 +2,7 @@ package com.depository_manage.service.impl;
 
 import com.depository_manage.entity.BearingInventory;
 import com.depository_manage.entity.BearingRecord;
+import com.depository_manage.exception.InventoryOperationException;
 import com.depository_manage.mapper.BearingRecordMapper;
 import com.depository_manage.service.BearingInventoryService;
 import com.depository_manage.service.BearingRecordService;
@@ -41,58 +42,79 @@ public class BearingRecordServiceImpl implements BearingRecordService {
         }
     }
 
-    private int getDepositoryIdFromString(String depository) {
-        switch (depository) {
-            case "SAB":
-                return 1;
-            case "ZAB":
-                return 2;
-            default:
-                return 0; // 或者抛出一个异常，如果没有找到匹配的仓库
-        }
-    }
+    @Override
     @Transactional
     public void deleteBearingRecordById(int id) {
-        // 锁定记录，避免并发删除重复调整库存
-        BearingRecord record = bearingRecordMapper.selectBearingRecordByIdForUpdate(id);
-        if (record != null) {
-            int depositoryId = getDepositoryIdFromString(record.getDepository()); // 转换仓库字符为ID
-            // 准备库存调整对象
-            BearingInventory inventoryAdjustment = new BearingInventory();
-            inventoryAdjustment.setBoxText(record.getBoxText());
-            inventoryAdjustment.setDepositoryId(depositoryId);
-            inventoryAdjustment.setQuantityInStock(record.getQuantity());
-            // 确定是否增加库存
-            boolean increaseStock = false; // 默认为减少库存
-            // 如果是出库、返库或转出操作，删除后需要增加库存
-            if ("出库".equals(record.getTransactionType()) || "返库".equals(record.getTransactionType()) || "转出".equals(record.getTransactionType())) {
-                increaseStock = true;
-            }
-            // 使用专门的方法调整库存
-            bearingInventoryService.adjustStockForDeletion(inventoryAdjustment, increaseStock);
+        BearingRecord record = bearingRecordMapper.selectBearingRecordById(id);
+        if (record == null) {
+            throw new EntityNotFoundException("这条记录已不存在。");
+        }
 
-            bearingRecordMapper.deleteBearingRecordById(id);
-            boolean inOut = this.calculateNetInOrTransferInVsOut(
-                    record.getBoxText(), record.getBoxNumber(), record.getDepository(), record.getIter()) > 0;
-            // 更新product_ids表的状态
-            int isStocked = inOut ? 1 : 0; // 将boolean转换为int
-            productIdService.updateStockedStatus(
-                    record.getBoxText(), record.getBoxNumber(), depositoryId, isStocked, record.getIter());
-            boolean isUniqueInOrTransferIn = isUniqueInOrTransferInRecord(record.getBoxText(), record.getBoxNumber(), record.getDepository(), record.getIter());
-            if (isUniqueInOrTransferIn) {
-                productIdService.deleteProductIdsRecord(record.getBoxText(), record.getBoxNumber(), depositoryId, record.getIter());
+        String boxText = record.getBoxText();
+        String boxNumber = record.getBoxNumber();
+        int iter = record.getIter();
+        if (boxText == null || boxText.trim().isEmpty()
+                || boxNumber == null || boxNumber.trim().isEmpty() || iter <= 0) {
+            throw new InventoryOperationException("箱号、编号或轮次缺失，无法确认要撤销的箱子。");
+        }
+        String depository = getLocalStockDepository(record);
+        int depositoryId = "SAB".equals(depository) ? 1 : 2;
+        // 出入库和撤销先锁同一条库存，再读取箱号状态和流水。
+        BearingInventory inventory = bearingInventoryService.getBearingInventoryForUpdate(boxText, depositoryId);
+        if (inventory == null) {
+            throw new InventoryOperationException("找不到该仓库的库存记录，无法撤销。");
+        }
+
+        String alternateBoxText = boxText.startsWith("Z") ? boxText.substring(1) : "Z" + boxText;
+        List<BearingRecord> history = bearingRecordMapper.selectStockHistoryForUpdate(
+                boxText, alternateBoxText, boxNumber, iter);
+        if (history.isEmpty() || history.get(history.size() - 1).getId() != id) {
+            throw new InventoryOperationException("只能撤销同一箱号、编号及轮次的最后一笔出入库流水。");
+        }
+
+        boolean inStock = false;
+        for (BearingRecord entry : history) {
+            if (!depository.equals(getLocalStockDepository(entry)) || !boxText.equals(entry.getBoxText())) {
+                throw new InventoryOperationException("该箱有跨仓流水，请先核对转仓记录。");
             }
-        } else {
-            throw new EntityNotFoundException("The record with ID " + id + " does not exist.");
+            boolean inbound = "入库".equals(entry.getTransactionType());
+            if (entry.getTime() == null || inbound == inStock) {
+                throw new InventoryOperationException("该箱的入库、出库或返库流水不完整或顺序异常，无法撤销。");
+            }
+            inStock = inbound;
+        }
+
+        BearingRecord latest = history.get(history.size() - 1);
+        if (latest.getQuantity() <= 0) {
+            throw new InventoryOperationException("流水数量无效，无法撤销。");
+        }
+        if (productIdService.hasStockedBoxInOtherDepository(boxText, alternateBoxText, boxNumber, depositoryId, iter)) {
+            throw new InventoryOperationException("该箱在另一仓库有在库记录，请先核对转仓流水。");
+        }
+        int expectedStocked = inStock ? 1 : 0;
+        if (productIdService.updateStockedStatusIfCurrent(
+                boxText, boxNumber, depositoryId, iter, expectedStocked, 1 - expectedStocked) != 1) {
+            throw new InventoryOperationException("找不到唯一的箱号编号，或 ID 表的在库状态与流水不一致。");
+        }
+        bearingInventoryService.adjustStockForDeletion(inventory, latest.getQuantity(), !inStock);
+        if (bearingRecordMapper.deleteBearingRecordById(id) != 1) {
+            throw new InventoryOperationException("删除流水失败，请刷新后再试。");
         }
     }
-    @Override
-    public boolean isUniqueInOrTransferInRecord(String boxText, String boxNumber, String depository, int iter) {
-        // 假设有一个mapper方法可以查询入库或转入记录的数量
-        int count = bearingRecordMapper.countInOrTransferInRecords(boxText, boxNumber, depository, iter);
-        // 如果记录数为1，则为唯一记录
-        System.out.println(count);
-        return count == 0;
+
+    private String getLocalStockDepository(BearingRecord record) {
+        String transactionType = record.getTransactionType();
+        if (!"入库".equals(transactionType) && !"出库".equals(transactionType) && !"返库".equals(transactionType)) {
+            throw new InventoryOperationException("仅支持撤销同仓的入库、出库或返库，转仓流水请先人工核对。");
+        }
+        String depository = record.getDepository();
+        String currentDepository = record.getCurrentDepository();
+        if ((!"SAB".equals(depository) && !"ZAB".equals(depository))
+                || (currentDepository != null && !currentDepository.trim().isEmpty()
+                    && !depository.equals(currentDepository))) {
+            throw new InventoryOperationException("流水的厂区与实际仓库不一致，无法撤销。");
+        }
+        return depository;
     }
 
     @Override
@@ -156,10 +178,6 @@ public class BearingRecordServiceImpl implements BearingRecordService {
         return bearingRecordMapper.selectInventoryStatus(cutoffDate, depository, state);
     }
 
-    @Override
-    public int calculateNetInOrTransferInVsOut(String boxText, String boxNumber, String depository, int iter) {
-        return bearingRecordMapper.calculateNetInOrTransferInVsOut(boxText, boxNumber, depository, iter);
-    }
     @Override
     public boolean hasTransferInRecord(String boxText, String boxNumber, int iter) {
         return bearingRecordMapper.findTransferInRecord(boxText, boxNumber, iter);

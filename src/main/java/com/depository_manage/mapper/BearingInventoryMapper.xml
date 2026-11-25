@@ -23,6 +23,12 @@
         WHERE box_text = #{boxText} AND depository_id = #{depositoryId}
     </select>
 
+    <select id="selectBearingInventoryForUpdate" resultMap="bearingInventoryMap" useCache="false">
+        SELECT * FROM bearing_inventory
+        WHERE box_text = #{boxText} AND depository_id = #{depositoryId}
+        FOR UPDATE
+    </select>
+
     <update id="updateBearingInventory">
         UPDATE bearing_inventory
         SET quantity_in_stock = #{quantityInStock}, total_boxes = #{totalBoxes}

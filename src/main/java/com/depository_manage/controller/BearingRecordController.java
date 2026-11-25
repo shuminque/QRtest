@@ -3,6 +3,7 @@ package com.depository_manage.controller;
 import com.depository_manage.entity.Bearing;
 import com.depository_manage.entity.BearingRecord;
 import com.depository_manage.entity.ProductId;
+import com.depository_manage.exception.InventoryOperationException;
 import com.depository_manage.security.bean.UserToken;
 import com.depository_manage.service.BearingRecordService;
 import com.depository_manage.service.BearingService;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import javax.persistence.EntityNotFoundException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -173,8 +175,16 @@ public class BearingRecordController {
         if (userToken == null || !userToken.isSystemAdministrator()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        bearingRecordService.deleteBearingRecordById(id);
-        return ResponseEntity.ok().build();
+        try {
+            bearingRecordService.deleteBearingRecordById(id);
+            return ResponseEntity.ok().build();
+        } catch (EntityNotFoundException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Collections.singletonMap("message", e.getMessage()));
+        } catch (InventoryOperationException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Collections.singletonMap("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/{id}")
