@@ -118,6 +118,10 @@
         SELECT * FROM bearing_records WHERE id = #{id}
     </select>
 
+    <select id="selectBearingRecordByIdForUpdate" resultMap="bearingRecordMap">
+        SELECT * FROM bearing_records WHERE id = #{id} FOR UPDATE
+    </select>
+
     <select id="selectAllBearingRecords" resultMap="bearingRecordMap" parameterType="map">
         SELECT * FROM bearing_records WHERE 1=1
         <if test="transactionType != null and transactionType != ''">

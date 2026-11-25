@@ -123,10 +123,10 @@
     </form>
     <table id="recordTable" lay-filter="recordTableFilter"></table>
     <!-- 工具栏模板 -->
-    <script type="text/html" id="actionBar">
+    <template id="actionBar">
         <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
-<!--        <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="delete">删除</a>-->
-    </script>
+        <a th:if="${canDeleteBearingRecords}" class="layui-btn layui-btn-danger layui-btn-xs" lay-event="delete">删除</a>
+    </template>
     <script type="text/template" id="editGradeModelTemplate">
         <form class="layui-form" lay-filter="editGradeFormFilter">
             <div class="layui-form-item" hidden="hidden">
@@ -321,7 +321,7 @@
             totalRow: true, // 开启合计行
             toolbar: ['filter', 'exports', 'print'],
             cols: [ [ // 表头
-                {title: '操作', toolbar: '#actionBar'},
+                {title: '操作', toolbar: '#actionBar', minWidth: 120},
                 {field: 'transactionType', title: '交易类型'},
                 {field: 'boxText', title: '箱号'},
                 {field: 'boxNumber', title: '箱号编号',totalRowText: '合计数'},

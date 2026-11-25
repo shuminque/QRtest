@@ -46,6 +46,10 @@ public class UserToken{
         return Instant.now().getEpochSecond()-instant.getEpochSecond()<=term;
     }
 
+    public boolean isSystemAdministrator() {
+        return User != null && "系统管理员".equals(User.getAuthority());
+    }
+
     public UserToken(LoginType loginType, String principal, String credentials, Instant instant, long term, UserP user) {
         this.loginType = loginType;
         this.principal = principal;

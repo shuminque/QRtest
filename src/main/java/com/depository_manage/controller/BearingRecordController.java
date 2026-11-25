@@ -3,6 +3,7 @@ package com.depository_manage.controller;
 import com.depository_manage.entity.Bearing;
 import com.depository_manage.entity.BearingRecord;
 import com.depository_manage.entity.ProductId;
+import com.depository_manage.security.bean.UserToken;
 import com.depository_manage.service.BearingRecordService;
 import com.depository_manage.service.BearingService;
 import com.depository_manage.service.ProductIdService;
@@ -166,7 +167,12 @@ public class BearingRecordController {
         }
     }
     @DeleteMapping("/delete/{id}")
-    public ResponseEntity<?> deleteBearingRecord(@PathVariable int id) {
+    public ResponseEntity<?> deleteBearingRecord(
+            @PathVariable int id,
+            @RequestAttribute(name = "userToken", required = false) UserToken userToken) {
+        if (userToken == null || !userToken.isSystemAdministrator()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         bearingRecordService.deleteBearingRecordById(id);
         return ResponseEntity.ok().build();
     }

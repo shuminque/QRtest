@@ -22,6 +22,8 @@ public interface BearingRecordMapper {
     // 根据 ID 查询记录
     BearingRecord selectBearingRecordById(int id);
 
+    BearingRecord selectBearingRecordByIdForUpdate(int id);
+
     // 获取所有记录
     int countBearingRecords(Map<String, Object> params);
     List<BearingRecord> selectAllBearingRecords(Map<String,Object> params);

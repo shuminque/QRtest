@@ -5,6 +5,7 @@ import com.depository_manage.service.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.servlet.ModelAndView;
 
 import javax.servlet.http.HttpServletRequest;
@@ -83,8 +84,9 @@ public class PageController {
         ModelAndView mv = new ModelAndView();mv.setViewName("pages/BearingStorage/BearingStorage-tranOut");return mv;
     }
     @GetMapping("/Inquire-all")
-    public ModelAndView InquireAll() {
+    public ModelAndView InquireAll(@RequestAttribute(name = "userToken", required = false) UserToken userToken) {
         ModelAndView mv = new ModelAndView();mv.setViewName("pages/Inquire/Inquire-all");
+        mv.addObject("canDeleteBearingRecords", userToken != null && userToken.isSystemAdministrator());
         mv.addObject("productCategorys", productCategoryService.findAll());
         mv.addObject("steelGrades", steelGradeService.findAll());
         mv.addObject("steelTypes", steelTypeService.findAll());

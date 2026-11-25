@@ -53,8 +53,8 @@ public class BearingRecordServiceImpl implements BearingRecordService {
     }
     @Transactional
     public void deleteBearingRecordById(int id) {
-        // 首先根据ID获取记录详情
-        BearingRecord record = bearingRecordMapper.selectBearingRecordById(id);
+        // 锁定记录，避免并发删除重复调整库存
+        BearingRecord record = bearingRecordMapper.selectBearingRecordByIdForUpdate(id);
         if (record != null) {
             int depositoryId = getDepositoryIdFromString(record.getDepository()); // 转换仓库字符为ID
             // 准备库存调整对象
