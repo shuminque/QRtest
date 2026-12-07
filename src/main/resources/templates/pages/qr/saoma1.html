@@ -60,6 +60,10 @@
         padding: 0 0 0 0;
         transform: rotate(90deg);
     }
+    .your-icon-class.zero-box-icon {
+        width: 70px;
+        height: 70px;
+    }
     button.layui-btn {
         color: white;
         border: none;
@@ -897,7 +901,7 @@
                 // 根据数量是否改变，决定是否显示图标
                 var iconHtml = isQuantityChanged ? `
                      <div class="icon-container-for-print">
-                        <img src="/static/images/iic.png" alt="Icon" class="your-icon-class">
+                        <img src="/static/images/iic.png" alt="Icon" class="your-icon-class zero-box-icon">
                     </div>
                 ` : '';
                 // 显示信息，包括或不包括图标
@@ -994,7 +998,7 @@
             })
             .then(updatedData => {
                 // Use the updated data to regenerate QR code
-                generateQRCode(updatedData, isQuantityChanged);
+                generateQRCode(updatedData, isQuantityChanged, true);
                 updateProductQuantity(updatedData.boxText, updatedData.boxNumber, newQuantity, convertDepositoryIdToMath(updatedData.depository), updatedData.iter);
 
             })
@@ -1027,7 +1031,7 @@
                 layer.alert("修改数量失败，请到操作记录核对");
             });
     }
-    function generateQRCode(data, isQuantityChanged) {
+    function generateQRCode(data, isQuantityChanged, isZeroBox) {
         var qrCodeElement = document.getElementById("qrcode");
         var currentDate = new Date();
         var year = currentDate.getFullYear(); // 年份
@@ -1063,7 +1067,7 @@
             // 根据 isQuantityChanged 决定是否添加图标
             var iconHtml = isQuantityChanged ? `
             <div class="icon-container-for-print">
-                <img src="/static/images/iic.png" alt="Icon" class="your-icon-class">
+                <img src="/static/images/iic.png" alt="Icon" class="your-icon-class${isZeroBox ? ' zero-box-icon' : ''}">
             </div>
         ` : '';
 
@@ -1324,7 +1328,7 @@
                     proceedStockIn(data.boxText, data.boxNumber, newQuantity, operationType, depositoryId,newZeroBoxData.iter)
                         .then(() => {
                             // 可能还需要更新二维码等后续操作
-                            updateQRCodeWithData(data, newQuantity, depositoryName, true);
+                            updateQRCodeWithData(data, newQuantity, depositoryName, true, true);
                         });
                 })
                     .catch(error => {
@@ -1339,7 +1343,7 @@
                     console.log(originalQuantity);
                     console.log(defaultQuantity);
                     var isQuantityChanged = parseInt(newQuantity) !== defaultQuantity; // 检查数量是否更改
-                    updateQRCodeWithData(data, newQuantity, depositoryName, isQuantityChanged); // 根据是否更改显示图标
+                    updateQRCodeWithData(data, newQuantity, depositoryName, isQuantityChanged, !isOriginallyWholeBox); // 根据是否更改显示图标
                 })
                 .catch(error => {
                     console.error('更新数量或入库操作失败，正在尝试回滚:', error);
@@ -1358,7 +1362,7 @@
         }
     }
 
-    function updateQRCodeWithData(data, quantity, depositoryName, isQuantityChanged) {
+    function updateQRCodeWithData(data, quantity, depositoryName, isQuantityChanged, isZeroBox) {
         // var qrData = JSON.stringify({boxText: boxText, boxNumber: boxNumber,
         //     quantity:  quantity, depository: depositoryName, iter: iter,
         // });
@@ -1382,7 +1386,7 @@
         }).appendTo(qrCodeElement);
         var iconHtml = isQuantityChanged ? `
             <div class="icon-container-for-print">
-                <img src="/static/images/iic.png" alt="Icon" class="your-icon-class" id="iconImage">
+                <img src="/static/images/iic.png" alt="Icon" class="your-icon-class${isZeroBox ? ' zero-box-icon' : ''}" id="iconImage">
             </div>
         ` : '';
 
