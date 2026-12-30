@@ -42,15 +42,7 @@ public class InventoryOperationService {
         try {
             bearingInventoryService.stockIn(inventory);
 
-            BearingRecord record = new BearingRecord();
-            record.setTransactionType(inventory.getOperationType());
-            record.setBoxText(inventory.getBoxText());
-            record.setBoxNumber(inventory.getBoxNumber());
-            record.setQuantity(inventory.getQuantityInStock());
-            record.setDepository(toDepositoryName(inventory.getDepositoryId()));
-            record.setIter(inventory.getIter());
-
-            bearingRecordWriterService.createAndInsert(record);
+            bearingRecordWriterService.createAndInsert(buildRecord(inventory, inventory.getDepositoryId()));
 
             log.info("stockInAndCreateRecord complete, boxText={}, boxNumber={}, iter={}, depositoryId={}",
                     inventory.getBoxText(), inventory.getBoxNumber(), inventory.getIter(), inventory.getDepositoryId());
@@ -61,6 +53,40 @@ public class InventoryOperationService {
                     inventory.getBoxText(), inventory.getBoxNumber(), inventory.getIter(), inventory.getDepositoryId(), e);
             throw new InventoryOperationException("入库及记录写入失败，事务已回滚", e);
         }
+    }
+
+    // PDA 的二维码来源仓可能与实际出库仓不同。PC 沿用原 OutPC 的转仓流水规则。
+    @Transactional(rollbackFor = Exception.class)
+    public void stockOutAndCreateRecord(BearingInventory inventory, int sourceDepositoryId, boolean forPC) {
+        if (!"出库".equals(inventory.getOperationType()) || inventory.getQuantityInStock() <= 0) {
+            throw new InventoryOperationException("普通出库的操作类型或数量无效");
+        }
+        BearingRecord record = buildRecord(inventory, sourceDepositoryId);
+        try {
+            if (forPC) {
+                bearingInventoryService.stockOutForPC(inventory);
+            } else {
+                bearingInventoryService.stockOut(inventory);
+            }
+            bearingRecordWriterService.createAndInsert(record, forPC);
+        } catch (OperationAlreadyDoneException | InventoryOperationException | IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("stockOutAndCreateRecord failed, boxText={}, boxNumber={}, iter={}, depositoryId={}, forPC={}",
+                    inventory.getBoxText(), inventory.getBoxNumber(), inventory.getIter(), inventory.getDepositoryId(), forPC, e);
+            throw new InventoryOperationException("出库及记录写入失败，事务已回滚", e);
+        }
+    }
+
+    private BearingRecord buildRecord(BearingInventory inventory, int sourceDepositoryId) {
+        BearingRecord record = new BearingRecord();
+        record.setTransactionType(inventory.getOperationType());
+        record.setBoxText(inventory.getBoxText());
+        record.setBoxNumber(inventory.getBoxNumber());
+        record.setQuantity(inventory.getQuantityInStock());
+        record.setDepository(toDepositoryName(sourceDepositoryId));
+        record.setIter(inventory.getIter());
+        return record;
     }
 
     private String toDepositoryName(int depositoryId) {

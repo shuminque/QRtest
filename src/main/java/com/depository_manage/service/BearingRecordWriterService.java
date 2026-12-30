@@ -30,9 +30,15 @@ public class BearingRecordWriterService {
      * audit row.
      */
     public void createAndInsert(BearingRecord record) {
+        createAndInsert(record, false);
+    }
+
+    void createAndInsert(BearingRecord record, boolean forPC) {
         String adjustedBoxText = record.getBoxText();
         String currentDepository = record.getDepository();
-        if ("转入".equals(record.getTransactionType())) {
+        boolean outboundAfterTransfer = "出库".equals(record.getTransactionType())
+                && bearingRecordMapper.findTransferInRecord(record.getBoxText(), record.getBoxNumber(), record.getIter());
+        if ("转入".equals(record.getTransactionType()) || outboundAfterTransfer) {
             boolean isFromZabToSab = "SAB".equals(currentDepository) && adjustedBoxText.startsWith("Z");
             boolean isFromSabToZab = "ZAB".equals(currentDepository) && !adjustedBoxText.startsWith("Z");
             if (isFromZabToSab) {
@@ -52,7 +58,7 @@ public class BearingRecordWriterService {
         Bearing bearing = bearingService.getBearingByBoxTextAndDepository(
                 adjustedBoxText, record.getDepository());
         if (bearing == null) {
-            throw new InventoryOperationException("未找到对应轴承基础资料，入库事务已回滚");
+            throw new InventoryOperationException("未找到对应轴承基础资料，" + record.getTransactionType() + "事务已回滚");
         }
 
         record.setCustomer(bearing.getCustomer());
@@ -60,7 +66,12 @@ public class BearingRecordWriterService {
         record.setProductCategory(bearing.getProductCategory());
         record.setSteelType(bearing.getSteelType());
         record.setSteelGrade(bearing.getSteelGrade());
-        record.setDepository(bearing.getDepository());
+        // 保留 /bearingRecords/OutPC 对转入后再出库的厂区标记，实际仓库仍写 current_depository。
+        String depository = bearing.getDepository();
+        if (forPC && outboundAfterTransfer) {
+            depository = "SAB".equals(depository) ? "ZAB" : "SAB";
+        }
+        record.setDepository(depository);
         record.setStorageLocation(bearing.getStorageLocation());
         record.setOuterInnerRing(bearing.getOuterInnerRing());
         record.setSize(bearing.getSize());
@@ -73,6 +84,9 @@ public class BearingRecordWriterService {
         record.setMode(bearing.getMode());
         record.setTime(new Date());
 
-        bearingRecordMapper.insertBearingRecord(record);
+        int inserted = bearingRecordMapper.insertBearingRecord(record);
+        if ("出库".equals(record.getTransactionType()) && inserted != 1) {
+            throw new InventoryOperationException("出库记录写入失败，事务已回滚");
+        }
     }
 }

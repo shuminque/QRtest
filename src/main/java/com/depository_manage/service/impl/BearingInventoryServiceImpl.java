@@ -199,7 +199,7 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
                 int newQuantity = existingInventory.getQuantityInStock() - inventory.getQuantityInStock();
                 existingInventory.setQuantityInStock(newQuantity);
                 existingInventory.setTotalBoxes(existingInventory.getTotalBoxes() - 1);
-                bearingInventoryMapper.updateBearingInventory(existingInventory);
+                saveOutboundInventory(existingInventory, inventory.getOperationType());
             } else {
                 throw new IllegalStateException("库存不足或记录不存在，无法执行出库。");
             }
@@ -247,7 +247,7 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
                 int newQuantity = existingInventory.getQuantityInStock() - inventory.getQuantityInStock();
                 existingInventory.setQuantityInStock(newQuantity);
                 existingInventory.setTotalBoxes(existingInventory.getTotalBoxes() - 1);
-                bearingInventoryMapper.updateBearingInventory(existingInventory);
+                saveOutboundInventory(existingInventory, inventory.getOperationType());
             } else {
                 throw new IllegalStateException("库存不足或记录不存在，无法执行出库。");
             }
@@ -267,6 +267,14 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
             throw new InventoryOperationException("PC出库失败，事务已回滚", e);
         }
     }
+
+    private void saveOutboundInventory(BearingInventory inventory, String operationType) {
+        int updated = bearingInventoryMapper.updateBearingInventory(inventory);
+        if ("出库".equals(operationType) && updated != 1) {
+            throw new InventoryOperationException("出库库存更新失败，事务已回滚");
+        }
+    }
+
     @Override
     public InventoryInfo getInventoryInfo(String boxText, String boxNumber, int depositoryId) {
         return bearingInventoryMapper.selectInventoryInfo(boxText, boxNumber, depositoryId);

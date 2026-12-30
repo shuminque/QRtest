@@ -11,7 +11,7 @@ import java.util.Map;
 @Mapper
 public interface BearingRecordMapper {
     // 插入新的记录
-    void insertBearingRecord(BearingRecord record);
+    int insertBearingRecord(BearingRecord record);
 
     // 更新记录
     void updateBearingRecord(BearingRecord record);
