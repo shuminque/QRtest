@@ -58,8 +58,12 @@ public class StockOutTransactionTest {
     }
 
     private MockHttpServletRequest request() {
+        return request(2);
+    }
+
+    private MockHttpServletRequest request(int warehouse) {
         UserP user = mock(UserP.class);
-        when(user.getDepositoryId()).thenReturn(2);
+        when(user.getDepositoryId()).thenReturn(warehouse);
         UserToken token = mock(UserToken.class);
         when(token.getUser()).thenReturn(user);
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -84,7 +88,7 @@ public class StockOutTransactionTest {
         assertEquals(15000 * (1 + stocked), jdbc.queryForObject(
                 "SELECT quantity_in_stock FROM bearing_inventory", Integer.class).intValue());
         assertEquals(records, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM bearing_records WHERE transaction_type='出库'", Integer.class).intValue());
+                "SELECT COUNT(*) FROM bearing_records WHERE transaction_type IN ('出库','返库')", Integer.class).intValue());
     }
 
     @Test
@@ -166,21 +170,34 @@ public class StockOutTransactionTest {
     public void stalePagesCannotDeductWithoutWritingARecord() {
         assertEquals(HttpStatus.CONFLICT, controller.stockOut(box(), request()).getStatusCode());
         assertEquals(HttpStatus.CONFLICT, controller.stockOutForPC(box()).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, controller.stockOut(returnBox(), request()).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, controller.stockOutForPC(returnBox()).getStatusCode());
         assertStock(1, 0);
     }
 
     @Test
     public void simultaneousScannerAndPcOnlyCommitOneStockOut() throws Exception {
+        assertConcurrentSubmission(false);
+    }
+
+    @Test
+    public void simultaneousScannerAndPcOnlyCommitOneReturn() throws Exception {
+        assertConcurrentSubmission(true);
+    }
+
+    private void assertConcurrentSubmission(boolean returning) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CyclicBarrier start = new CyclicBarrier(2);
         try {
             Future<HttpStatus> scanner = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return controller.stockOutWithRecord(box(), request()).getStatusCode();
+                return returning ? controller.stockReturnWithRecord(returnBox(), request()).getStatusCode()
+                        : controller.stockOutWithRecord(box(), request()).getStatusCode();
             });
             Future<HttpStatus> pc = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return controller.stockOutForPCWithRecord(box(), request()).getStatusCode();
+                return returning ? controller.stockReturnForPCWithRecord(returnBox(), request()).getStatusCode()
+                        : controller.stockOutForPCWithRecord(box(), request()).getStatusCode();
             });
             HttpStatus first = scanner.get(10, TimeUnit.SECONDS);
             HttpStatus second = pc.get(10, TimeUnit.SECONDS);
@@ -200,10 +217,103 @@ public class StockOutTransactionTest {
     }
 
     @Test
-    public void pcReturnStillUsesTheExistingInventoryStep() {
+    public void pcTransferOutStillUsesTheExistingInventoryStep() {
         BearingInventory input = box();
-        input.setOperationType("返库");
+        input.setOperationType("转出");
         assertEquals(HttpStatus.OK, controller.stockOutForPC(input).getStatusCode());
         assertStock(0, 0);
+    }
+
+    private BearingInventory returnBox() {
+        BearingInventory input = box();
+        input.setOperationType("返库");
+        return input;
+    }
+
+    @Test
+    public void returnCanBeRestockedAndThenShippedOnce() {
+        assertEquals(HttpStatus.OK, controller.stockReturnWithRecord(returnBox(), request()).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, controller.stockReturnForPCWithRecord(returnBox(), request()).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, controller.stockOutWithRecord(box(), request()).getStatusCode());
+        assertStock(0, 1);
+        assertEquals("local", jdbc.queryForObject("SELECT model FROM bearing_records WHERE transaction_type='返库' "
+                + "AND box_text='ZPA' AND box_number='461' AND iter=2 AND quantity=15000 AND pair=0 "
+                + "AND depository='ZAB' AND current_depository='ZAB' AND state='正常'", String.class));
+        BearingInventory in = box();
+        in.setOperationType("入库");
+        assertEquals(HttpStatus.OK, controller.stockInWithRecord(in, request()).getStatusCode());
+        assertStock(1, 1);
+        assertEquals(HttpStatus.OK, controller.stockOutForPCWithRecord(box(), request()).getStatusCode());
+        assertStock(0, 2);
+        assertEquals("返库,入库,出库", String.join(",", jdbc.queryForList(
+                "SELECT transaction_type FROM bearing_records ORDER BY id", String.class)));
+    }
+
+    @Test
+    public void returnInsertFailureRollsBackBothClientsAndAllowsRetry() {
+        jdbc.execute("ALTER TABLE bearing_records ADD CONSTRAINT fail_return CHECK (transaction_type <> '返库')");
+        assertRolledBack(controller.stockReturnWithRecord(returnBox(), request()));
+        assertRolledBack(controller.stockReturnForPCWithRecord(returnBox(), request()));
+        jdbc.execute("ALTER TABLE bearing_records DROP CONSTRAINT fail_return");
+        assertEquals(HttpStatus.OK, controller.stockReturnForPCWithRecord(returnBox(), request()).getStatusCode());
+        assertStock(0, 1);
+    }
+
+    @Test
+    public void missingReturnMasterDataCannotLeaveAnUnrecordedDeduction() {
+        jdbc.update("DELETE FROM bearings");
+        assertRolledBack(controller.stockReturnWithRecord(returnBox(), request()));
+        assertRolledBack(controller.stockReturnForPCWithRecord(returnBox(), request()));
+    }
+
+    @Test
+    public void pcReturnAfterTransferKeepsLocalPlantUnlikePcStockOut() {
+        transferIn();
+        BearingInventory input = returnBox();
+        input.setDepositoryId(1);
+        assertEquals(HttpStatus.OK, controller.stockReturnForPCWithRecord(input, request()).getStatusCode());
+        assertStock(0, 1);
+        assertEquals("local", jdbc.queryForObject("SELECT model FROM bearing_records WHERE transaction_type='返库' "
+                + "AND depository='ZAB' AND current_depository='ZAB' AND state='保留'", String.class));
+    }
+
+    @Test
+    public void scannerReturnAfterTransferRetainsQrPlantAndDeductsLocalStock() {
+        transferIn();
+        BearingInventory scanned = returnBox();
+        scanned.setDepositoryId(1);
+        assertEquals(HttpStatus.OK, controller.stockReturnWithRecord(scanned, request()).getStatusCode());
+        assertStock(0, 1);
+        assertEquals("source", jdbc.queryForObject("SELECT model FROM bearing_records WHERE transaction_type='返库' "
+                + "AND box_text='ZPA' AND depository='SAB' AND current_depository='ZAB' AND state='保留' AND pair=195",
+                String.class));
+    }
+
+    @Test
+    public void scannerReturnUsesOriginalZabLabelEvenWithoutTransferHistory() {
+        jdbc.update("UPDATE bearing_inventory SET box_text='PA', depository_id=1");
+        jdbc.update("UPDATE product_ids SET box_text='PA', depository_id=1");
+        BearingInventory scanned = returnBox();
+        scanned.setBoxText("PA");
+        assertEquals(HttpStatus.OK, controller.stockReturnWithRecord(scanned, request(1)).getStatusCode());
+        assertStock(0, 1);
+        assertEquals("local", jdbc.queryForObject("SELECT model FROM bearing_records WHERE transaction_type='返库' "
+                + "AND box_text='PA' AND depository='ZAB' AND current_depository='SAB'", String.class));
+    }
+
+    @Test
+    public void returnRejectsInvalidRequestsWithoutChangingStock() {
+        assertEquals(HttpStatus.BAD_REQUEST, controller.stockReturnWithRecord(box(), request()).getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.stockReturnForPCWithRecord(returnBox(),
+                new MockHttpServletRequest()).getStatusCode());
+        BearingInventory input = returnBox();
+        input.setDepositoryId(0);
+        assertEquals(HttpStatus.BAD_REQUEST, controller.stockReturnWithRecord(input, request()).getStatusCode());
+        input = returnBox();
+        input.setQuantityInStock(0);
+        assertEquals(HttpStatus.BAD_REQUEST, controller.stockReturnForPCWithRecord(input, request()).getStatusCode());
+        input.setQuantityInStock(45000);
+        assertEquals(HttpStatus.CONFLICT, controller.stockReturnWithRecord(input, request()).getStatusCode());
+        assertStock(1, 0);
     }
 }

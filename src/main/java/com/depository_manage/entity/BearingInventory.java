@@ -13,5 +13,8 @@ public class BearingInventory {
     private int iter;
     private String operationType; // 新增字段，用于区分操作类型
 
-    // Lombok @Data 注解将自动生成构造方法、getter 和 setter
+    // 转出仍走独立的转仓流程。
+    public static boolean requiresOutboundRecord(String operationType) {
+        return "出库".equals(operationType) || "返库".equals(operationType);
+    }
 }

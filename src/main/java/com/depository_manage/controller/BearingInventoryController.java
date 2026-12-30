@@ -115,22 +115,33 @@ public class BearingInventoryController {
     }
     @PostMapping("/stockOutWithRecord")
     public ResponseEntity<?> stockOutWithRecord(@RequestBody BearingInventory inventory, HttpServletRequest request) {
-        return completeStockOut(inventory, request, false);
+        return completeStockOut(inventory, request, false, "出库");
     }
 
     @PostMapping("/stockOutForPCWithRecord")
     public ResponseEntity<?> stockOutForPCWithRecord(@RequestBody BearingInventory inventory, HttpServletRequest request) {
-        return completeStockOut(inventory, request, true);
+        return completeStockOut(inventory, request, true, "出库");
     }
 
-    private ResponseEntity<?> completeStockOut(BearingInventory inventory, HttpServletRequest request, boolean forPC) {
+    @PostMapping("/stockReturnWithRecord")
+    public ResponseEntity<?> stockReturnWithRecord(@RequestBody BearingInventory inventory, HttpServletRequest request) {
+        return completeStockOut(inventory, request, false, "返库");
+    }
+
+    @PostMapping("/stockReturnForPCWithRecord")
+    public ResponseEntity<?> stockReturnForPCWithRecord(@RequestBody BearingInventory inventory, HttpServletRequest request) {
+        return completeStockOut(inventory, request, true, "返库");
+    }
+
+    private ResponseEntity<?> completeStockOut(BearingInventory inventory, HttpServletRequest request,
+                                               boolean forPC, String expectedOperation) {
         int qrDepositoryId = inventory.getDepositoryId();
         ResponseEntity<?> validation = bindLoggedInDepository(inventory, request);
         if (validation != null) {
             return validation;
         }
-        if (!"出库".equals(inventory.getOperationType()) || inventory.getQuantityInStock() <= 0) {
-            return ResponseEntity.badRequest().body(Collections.singletonMap("message", "仅支持数量大于零的普通出库"));
+        if (!expectedOperation.equals(inventory.getOperationType()) || inventory.getQuantityInStock() <= 0) {
+            return ResponseEntity.badRequest().body(Collections.singletonMap("message", "仅支持数量大于零的" + expectedOperation));
         }
         int sourceDepositoryId = forPC ? inventory.getDepositoryId() : qrDepositoryId;
         if (sourceDepositoryId != 1 && sourceDepositoryId != 2) {
@@ -138,7 +149,8 @@ public class BearingInventoryController {
         }
         try {
             inventoryOperationService.stockOutAndCreateRecord(inventory, sourceDepositoryId, forPC);
-            return ResponseEntity.ok(Collections.singletonMap("message", "Stock-out successful"));
+            String message = "返库".equals(expectedOperation) ? "Stock-return successful" : "Stock-out successful";
+            return ResponseEntity.ok(Collections.singletonMap("message", message));
         } catch (OperationAlreadyDoneException | IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
         } catch (InventoryOperationException e) {
@@ -155,8 +167,8 @@ public class BearingInventoryController {
         if (depositoryValidation != null) {
             return depositoryValidation;
         }
-        if ("出库".equals(inventory.getOperationType())) {
-            return outdatedStockOutPage();
+        if (BearingInventory.requiresOutboundRecord(inventory.getOperationType())) {
+            return outdatedStockOutPage(inventory.getOperationType());
         }
         try {
             bearingInventoryService.stockOut(inventory);
@@ -194,16 +206,16 @@ public class BearingInventoryController {
         inventory.setDepositoryId(depositoryId);
         return null;
     }
-    // 旧页面仍会在扣库后另发流水请求。拒绝旧版普通出库，避免漏记或重复记账。
-    private ResponseEntity<?> outdatedStockOutPage() {
+    // 旧页面会在扣库后另发流水请求，出库和返库必须先刷新再提交。
+    private ResponseEntity<?> outdatedStockOutPage(String operation) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Collections.singletonMap("message", "出库页面已更新，请刷新页面后重新出库"));
+                .body(Collections.singletonMap("message", operation + "页面已更新，请刷新页面后重新" + operation));
     }
 
     @PostMapping("/stockOutForPC")
     public ResponseEntity<?> stockOutForPC(@RequestBody BearingInventory inventory) {
-        if ("出库".equals(inventory.getOperationType())) {
-            return outdatedStockOutPage();
+        if (BearingInventory.requiresOutboundRecord(inventory.getOperationType())) {
+            return outdatedStockOutPage(inventory.getOperationType());
         }
         try {
             bearingInventoryService.stockOutForPC(inventory);

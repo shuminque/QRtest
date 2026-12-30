@@ -163,7 +163,7 @@
             depositoryId: depositoryId,
             iter:newiter
         };
-        fetch('/bearingInventory/stockOutForPC', {
+        return fetch('/bearingInventory/stockReturnForPCWithRecord', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(inventoryDto),
@@ -181,7 +181,6 @@
                     console.log("返库成功", data);
                     toastr.success('返库操作成功');
                     clearForm();
-                    return addBearingRecord(operationTypeChinese, boxText, boxNumber, quantity, depositoryId,newiter);
                 })
             .catch(error => {
                 console.error('返库操作失败:', error);
@@ -194,25 +193,6 @@
         document.getElementById('quantity').value = '';
         $('#boxText').focus(); // 重新聚焦到箱号输入框
     }
-    function addBearingRecord(transactionType, boxText, boxNumber, quantity, depositoryId,newiter) {
-        var depositoryText = convertDepositoryIdToText(depositoryId);
-        var recordDto = {
-            transactionType: transactionType, boxText: boxText, boxNumber: boxNumber, quantity: quantity, depository: depositoryText,iter:newiter
-        };
-        return fetch('/bearingRecords', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(recordDto)
-        })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('记录库操作失败');
-                }
-                return response.json();
-            });
-    }
-    function convertDepositoryIdToText(depositoryId) {switch (depositoryId) {case 1: return "SAB";case 2: return "ZAB";default: return "Unknown";}}
-
     function getOperationTypeInChinese(operationType) {
         const operationTypeMap = {'stockIn': '入库', 'stockOut': '出库', 'transferIn': '转入', 'transferOut': '转出', 'return': '返库', 'panKu': '盘库'};
         return operationTypeMap[operationType] || operationType;

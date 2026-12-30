@@ -1505,10 +1505,12 @@
             depositoryId: depositoryId,
             iter: iter
         };
-        const normalStockOut = operationType === 'stockOut';
-        const stockOutUrl = normalStockOut
-            ? '/bearingInventory/stockOutWithRecord'
-            : '/bearingInventory/stockOut';
+        const stockOutUrl = {
+            stockOut: '/bearingInventory/stockOutWithRecord',
+            return: '/bearingInventory/stockReturnWithRecord',
+            transferOut: '/bearingInventory/stockOut'
+        }[operationType];
+        const transferOut = operationType === 'transferOut';
         return safeFetch(stockOutUrl, {
             method: 'POST',
             headers: {
@@ -1527,8 +1529,8 @@
                         // 定制错误消息
                         if (err.message === "产品未入库，不能出库") {
                             layer.alert("仓库里无该箱号产品，操作无效", {icon: 2});
-                        } else if (normalStockOut) {
-                            layer.alert(err.message || "出库失败，请核对操作记录", {icon: 2});
+                        } else if (!transferOut) {
+                            layer.alert(err.message || `${operationTypeChinese}失败，请核对操作记录`, {icon: 2});
                         } else {
                             layer.alert(`库存数不足，此操作无效: ` + err.message, {icon: 2});
                         }
@@ -1539,12 +1541,12 @@
             })
             .then(data => {
                 // 显示操作结果
-                layer.msg("出库成功",{icon: 6, time:1000});
+                layer.msg(`${operationTypeChinese}成功`, {icon: 6, time:1000});
                 showResult(`${operationTypeChinese}成功: ` + JSON.stringify(data));
                 updateLastSubmitStatus(operationTypeChinese, boxText, boxNumber);
-                return normalStockOut
-                    ? data
-                    : addBearingRecord(operationTypeChinese, boxText, boxNumber, quantity, depositoryId, iter);
+                return transferOut
+                    ? addBearingRecord(operationTypeChinese, boxText, boxNumber, quantity, depositoryId, iter)
+                    : data;
             })
             .catch(error => {
                 console.error(`${operationTypeChinese}失败:`, error);

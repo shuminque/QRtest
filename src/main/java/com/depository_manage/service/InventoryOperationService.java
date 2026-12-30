@@ -55,11 +55,12 @@ public class InventoryOperationService {
         }
     }
 
-    // PDA 的二维码来源仓可能与实际出库仓不同。PC 沿用原 OutPC 的转仓流水规则。
+    // 出库和返库共用扣库事务，PDA 的二维码来源仓可能与实际扣库仓不同。
     @Transactional(rollbackFor = Exception.class)
     public void stockOutAndCreateRecord(BearingInventory inventory, int sourceDepositoryId, boolean forPC) {
-        if (!"出库".equals(inventory.getOperationType()) || inventory.getQuantityInStock() <= 0) {
-            throw new InventoryOperationException("普通出库的操作类型或数量无效");
+        String operation = inventory.getOperationType();
+        if (!BearingInventory.requiresOutboundRecord(operation) || inventory.getQuantityInStock() <= 0) {
+            throw new InventoryOperationException("出库或返库的操作类型或数量无效");
         }
         BearingRecord record = buildRecord(inventory, sourceDepositoryId);
         try {
@@ -72,9 +73,9 @@ public class InventoryOperationService {
         } catch (OperationAlreadyDoneException | InventoryOperationException | IllegalStateException e) {
             throw e;
         } catch (Exception e) {
-            log.error("stockOutAndCreateRecord failed, boxText={}, boxNumber={}, iter={}, depositoryId={}, forPC={}",
-                    inventory.getBoxText(), inventory.getBoxNumber(), inventory.getIter(), inventory.getDepositoryId(), forPC, e);
-            throw new InventoryOperationException("出库及记录写入失败，事务已回滚", e);
+            log.error("stockOutAndCreateRecord failed, operation={}, boxText={}, boxNumber={}, iter={}, depositoryId={}, forPC={}",
+                    operation, inventory.getBoxText(), inventory.getBoxNumber(), inventory.getIter(), inventory.getDepositoryId(), forPC, e);
+            throw new InventoryOperationException(operation + "及记录写入失败，事务已回滚", e);
         }
     }
 

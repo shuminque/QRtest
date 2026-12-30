@@ -3,8 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function loadFunctions(pda) {
-    const file = pda ? 'qr/saoma1.html' : 'BearingStorage/BearingStorage-out.html';
+function loadFunctions(pda, operation) {
+    const file = pda ? 'qr/saoma1.html' : operation === '返库'
+        ? 'BearingStorage/BearingStorage-return.html' : 'BearingStorage/BearingStorage-out.html';
     const html = fs.readFileSync(path.join(__dirname, '../../main/resources/templates/pages', file), 'utf8');
     const names = ['getOperationTypeInChinese', 'stockOut'];
     if (pda) names.push('safeFetch', 'addBearingRecord', 'convertDepositoryIdToText');
@@ -33,11 +34,14 @@ async function submit(pda, operation, status) {
                 ? 'Stock-out successful' : '产品未入库，不能出库' }) };
         }
     });
-    vm.runInContext(loadFunctions(pda), context);
+    vm.runInContext(loadFunctions(pda, operation), context);
     const result = context.stockOut('ZPA', '461', '15000', operation, 2, 2);
     assert.strictEqual(success.length, 0);
     await result;
     assert.strictEqual(success.length, status === 200 ? 1 : 0);
+    if (status === 200 && (operation === 'return' || operation === '返库')) {
+        assert(success[0].includes('返库'));
+    }
     assert.strictEqual(errors.length, status === 200 ? 0 : 1);
     assert.strictEqual(pda ? lastSubmit : cleared, status === 200);
     return calls;
@@ -52,12 +56,16 @@ async function submit(pda, operation, status) {
                 body: { boxText: 'ZPA', boxNumber: '461', quantityInStock: '15000',
                     operationType: '出库', depositoryId: 2, iter: 2 }
             }]);
+            const returns = await submit(pda, pda ? 'return' : '返库', status);
+            assert.deepStrictEqual(returns, [{
+                url: pda ? '/bearingInventory/stockReturnWithRecord' : '/bearingInventory/stockReturnForPCWithRecord',
+                body: { boxText: 'ZPA', boxNumber: '461', quantityInStock: '15000',
+                    operationType: '返库', depositoryId: 2, iter: 2 }
+            }]);
         }
     }
-    for (const [operation, type] of [['transferOut', '转出'], ['return', '返库']]) {
-        const calls = await submit(true, operation, 200);
-        assert.deepStrictEqual(calls.map(c => c.url), ['/bearingInventory/stockOut', '/bearingRecords']);
-        assert.strictEqual(calls[1].body.transactionType, type);
-    }
-    console.log('PDA and PC stock-out checks passed');
+    const transfer = await submit(true, 'transferOut', 200);
+    assert.deepStrictEqual(transfer.map(c => c.url), ['/bearingInventory/stockOut', '/bearingRecords']);
+    assert.strictEqual(transfer[1].body.transactionType, '转出');
+    console.log('PDA and PC stock-out and return checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

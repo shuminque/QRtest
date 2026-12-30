@@ -270,8 +270,8 @@ public class BearingInventoryServiceImpl implements BearingInventoryService {
 
     private void saveOutboundInventory(BearingInventory inventory, String operationType) {
         int updated = bearingInventoryMapper.updateBearingInventory(inventory);
-        if ("出库".equals(operationType) && updated != 1) {
-            throw new InventoryOperationException("出库库存更新失败，事务已回滚");
+        if (BearingInventory.requiresOutboundRecord(operationType) && updated != 1) {
+            throw new InventoryOperationException(operationType + "库存更新失败，事务已回滚");
         }
     }
 

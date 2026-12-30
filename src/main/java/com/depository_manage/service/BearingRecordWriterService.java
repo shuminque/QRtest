@@ -1,6 +1,7 @@
 package com.depository_manage.service;
 
 import com.depository_manage.entity.Bearing;
+import com.depository_manage.entity.BearingInventory;
 import com.depository_manage.entity.BearingRecord;
 import com.depository_manage.exception.InventoryOperationException;
 import com.depository_manage.mapper.BearingRecordMapper;
@@ -38,7 +39,8 @@ public class BearingRecordWriterService {
         String currentDepository = record.getDepository();
         boolean outboundAfterTransfer = "出库".equals(record.getTransactionType())
                 && bearingRecordMapper.findTransferInRecord(record.getBoxText(), record.getBoxNumber(), record.getIter());
-        if ("转入".equals(record.getTransactionType()) || outboundAfterTransfer) {
+        // 两端返库原来都使用 /bearingRecords，按箱号前缀转换，无需转入历史，也不交换 PC 厂区。
+        if ("转入".equals(record.getTransactionType()) || "返库".equals(record.getTransactionType()) || outboundAfterTransfer) {
             boolean isFromZabToSab = "SAB".equals(currentDepository) && adjustedBoxText.startsWith("Z");
             boolean isFromSabToZab = "ZAB".equals(currentDepository) && !adjustedBoxText.startsWith("Z");
             if (isFromZabToSab) {
@@ -85,8 +87,8 @@ public class BearingRecordWriterService {
         record.setTime(new Date());
 
         int inserted = bearingRecordMapper.insertBearingRecord(record);
-        if ("出库".equals(record.getTransactionType()) && inserted != 1) {
-            throw new InventoryOperationException("出库记录写入失败，事务已回滚");
+        if (BearingInventory.requiresOutboundRecord(record.getTransactionType()) && inserted != 1) {
+            throw new InventoryOperationException(record.getTransactionType() + "记录写入失败，事务已回滚");
         }
     }
 }
