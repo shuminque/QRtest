@@ -348,103 +348,59 @@
     </select>
 
     <select id="everyPair" resultType="map">
+        <!-- 先按箱号前缀和套圈汇总所有数量，再通过厂区和前缀唯一匹配基础资料，避免重复累加。 -->
         WITH transaction_summary AS (
-        SELECT
-        b.pair,
-        br.model,
-        br.outer_inner_ring,
-        SUM(CASE WHEN br.transaction_type = '入库' THEN br.quantity ELSE 0 END) AS 入库,
-        SUM(CASE WHEN br.transaction_type = '出库' THEN br.quantity ELSE 0 END) AS 出库,
-        SUM(CASE WHEN br.transaction_type = '返库' THEN br.quantity ELSE 0 END) AS 返库,
-        SUM(CASE WHEN br.transaction_type = '转入' THEN br.quantity ELSE 0 END) AS 转入,
-        SUM(CASE WHEN br.transaction_type = '转出' THEN br.quantity ELSE 0 END) AS 转出
-        FROM
-        bearing_records br
-        JOIN
-        bearings b ON br.box_text = b.box_text
-        WHERE
-            br.current_depository = #{depository} AND  -- 使用depository作为过滤条件
+            SELECT
+                br.box_text,
+                br.outer_inner_ring,
+                SUM(CASE
+                    WHEN br.time >= #{StartDate} THEN 0
+                    WHEN br.transaction_type IN ('入库', '转入') THEN br.quantity
+                    WHEN br.transaction_type IN ('出库', '返库', '转出') THEN -br.quantity
+                    ELSE 0 END) AS 期初,
+                SUM(CASE WHEN br.time >= #{StartDate} AND br.transaction_type = '入库' THEN br.quantity ELSE 0 END) AS 入库,
+                SUM(CASE WHEN br.time >= #{StartDate} AND br.transaction_type = '出库' THEN br.quantity ELSE 0 END) AS 出库,
+                SUM(CASE WHEN br.time >= #{StartDate} AND br.transaction_type = '返库' THEN br.quantity ELSE 0 END) AS 返库,
+                SUM(CASE WHEN br.time >= #{StartDate} AND br.transaction_type = '转入' THEN br.quantity ELSE 0 END) AS 转入,
+                SUM(CASE WHEN br.time >= #{StartDate} AND br.transaction_type = '转出' THEN br.quantity ELSE 0 END) AS 转出,
+                SUM(CASE
+                    WHEN br.transaction_type IN ('入库', '转入') THEN br.quantity
+                    WHEN br.transaction_type IN ('出库', '返库', '转出') THEN -br.quantity
+                    ELSE 0 END) AS 期末
+            FROM bearing_records br
+            WHERE br.current_depository = #{depository}
             <if test="state != null and state != 'ALL'">
-                br.state = #{state} AND
+                AND br.state = #{state}
             </if>
-            br.time > #{StartDate} AND
-            br.time &lt; DATE_ADD(#{EndDate},interval 1 DAY)
-        GROUP BY
-        b.pair, br.outer_inner_ring,br.model
-        ),
-        pre_start_date_inventory AS (
-        SELECT
-        b.pair,
-        br.outer_inner_ring,
-        SUM(CASE WHEN br.transaction_type IN ('入库', '转入') THEN br.quantity
-        WHEN br.transaction_type IN ('出库', '返库', '转出') THEN -br.quantity
-        ELSE 0 END) AS 在库
-        FROM
-        bearing_records br
-        JOIN
-        bearings b ON br.box_text = b.box_text
-        WHERE
-        br.current_depository = #{depository} AND  -- 使用depository作为过滤条件
-        <if test="state != null and state != 'ALL'">
-            br.state = #{state} AND
-        </if>
-        br.time &lt; #{StartDate}
-        GROUP BY
-        b.pair, br.outer_inner_ring
-        ),
-        inventory AS (
-        SELECT
-        b.pair,
-        br.outer_inner_ring,
-        SUM(CASE WHEN br.transaction_type IN ('入库', '转入') THEN br.quantity
-        WHEN br.transaction_type IN ('出库','返库', '转出') THEN -br.quantity
-        ELSE 0 END) AS 当前库存
-        FROM
-        bearing_records br
-        JOIN
-        bearings b ON br.box_text = b.box_text
-        WHERE
-        br.current_depository = #{depository} AND
-        <if test="state != null and state != 'ALL'">
-            br.state = #{state} AND
-        </if>
-        br.time &lt; DATE_ADD(#{EndDate},interval 1 DAY)
-        GROUP BY
-        b.pair, br.outer_inner_ring
+                AND br.time &lt; TIMESTAMPADD(DAY, 1, CAST(#{EndDate} AS DATE))
+            GROUP BY br.box_text, br.outer_inner_ring
         )
         SELECT
-        b.pair,
-        MAX(b.model) AS 型号,
-        MAX(b.steel_type) AS 钢厂,
-        MAX(b.customer) AS 客户,
-        MAX(b.size) AS 材料尺寸,
-        MAX(CASE WHEN pre_inv.outer_inner_ring = 'LA' THEN pre_inv.在库 ELSE 0 END) AS 前月末在库_LA,
-        MAX(CASE WHEN pre_inv.outer_inner_ring = 'LB' THEN pre_inv.在库 ELSE 0 END) AS 前月末在库_LB,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.入库 ELSE 0 END) AS 入库_LA,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.入库 ELSE 0 END) AS 入库_LB,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.出库 ELSE 0 END) AS 出库_LA,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.出库 ELSE 0 END) AS 出库_LB,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.返库 ELSE 0 END) AS 返库_LA,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.返库 ELSE 0 END) AS 返库_LB,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.转入 ELSE 0 END) AS 转入_LA,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.转入 ELSE 0 END) AS 转入_LB,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.转出 ELSE 0 END) AS 转出_LA,
-        SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.转出 ELSE 0 END) AS 转出_LB,
-        MAX(CASE WHEN inv.outer_inner_ring = 'LA' THEN inv.当前库存 ELSE 0 END) AS 当月在库_LA,
-        MAX(CASE WHEN inv.outer_inner_ring = 'LB' THEN inv.当前库存 ELSE 0 END) AS 当月在库_LB
-        FROM
-        bearings b
-        LEFT JOIN
-        transaction_summary ts ON b.pair = ts.pair AND b.outer_inner_ring = ts.outer_inner_ring and b.model=ts.model
-        LEFT JOIN
-        inventory inv ON b.pair = inv.pair AND b.outer_inner_ring = inv.outer_inner_ring
-        LEFT JOIN
-        pre_start_date_inventory pre_inv ON b.pair = pre_inv.pair AND b.outer_inner_ring = pre_inv.outer_inner_ring
+            b.pair,
+            MAX(b.model) AS 型号,
+            b.steel_type AS 钢厂,
+            b.customer AS 客户,
+            MAX(b.size) AS 材料尺寸,
+            b.steel_grade AS 材质,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.期初 ELSE 0 END) AS 前月末在库_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.期初 ELSE 0 END) AS 前月末在库_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.入库 ELSE 0 END) AS 入库_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.入库 ELSE 0 END) AS 入库_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.出库 ELSE 0 END) AS 出库_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.出库 ELSE 0 END) AS 出库_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.返库 ELSE 0 END) AS 返库_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.返库 ELSE 0 END) AS 返库_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.转入 ELSE 0 END) AS 转入_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.转入 ELSE 0 END) AS 转入_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.转出 ELSE 0 END) AS 转出_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.转出 ELSE 0 END) AS 转出_LB,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LA' THEN ts.期末 ELSE 0 END) AS 当月在库_LA,
+            SUM(CASE WHEN ts.outer_inner_ring = 'LB' THEN ts.期末 ELSE 0 END) AS 当月在库_LB
+        FROM bearings b
+        LEFT JOIN transaction_summary ts ON b.box_text = ts.box_text AND b.outer_inner_ring = ts.outer_inner_ring
         WHERE b.depository = #{depository}
-        GROUP BY
-        b.pair
-        ORDER BY
-        MAX(b.size);
+        GROUP BY b.pair, b.steel_type, b.steel_grade, b.customer
+        ORDER BY MAX(b.size), b.pair, b.steel_type, b.steel_grade, b.customer
     </select>
     <select id="everyPairForModel" resultType="map">
         WITH transaction_summary AS (
